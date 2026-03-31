@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>司机账单转换器</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg:#0a0a0f; --surface:#13131a; --surface2:#1c1c28; --border:#2a2a3d;
+    --accent:#7c3aed; --accent2:#06b6d4; --accent3:#f59e0b;
+    --text:#e2e8f0; --text-muted:#64748b; --success:#10b981; --danger:#ef4444;
+    --grid-line:rgba(124,58,237,0.08);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{font-family:'Noto Sans SC',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden;}
+  body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px);background-size:40px 40px;pointer-events:none;z-index:0;}
+  body::after{content:'';position:fixed;top:-200px;left:-200px;width:600px;height:600px;background:radial-gradient(circle,rgba(124,58,237,0.12) 0%,transparent 70%);pointer-events:none;z-index:0;animation:drift 12s ease-in-out infinite alternate;}
+  @keyframes drift{from{transform:translate(0,0)}to{transform:translate(80px,60px)}}
+
+  .wrap{max-width:1200px;margin:0 auto;padding:0 24px 80px;position:relative;z-index:1;}
+
+  /* ── Header ── */
+  header{padding:36px 0 28px;display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--border);margin-bottom:32px;}
+  .logo{font-family:'Space Mono',monospace;font-size:10px;color:var(--accent);letter-spacing:3px;padding:4px 8px;border:1px solid var(--accent);border-radius:3px;opacity:.8;}
+  h1{font-size:28px;font-weight:700;background:linear-gradient(135deg,#e2e8f0 0%,var(--accent2) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
+  .head-sub{margin-left:auto;font-family:'Space Mono',monospace;font-size:11px;color:var(--text-muted);letter-spacing:1px;}
+
+  /* ── Template bar ── */
+  .tpl-bar{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 20px;margin-bottom:24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .tpl-label{font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);letter-spacing:2px;text-transform:uppercase;white-space:nowrap;}
+  .tpl-chips{display:flex;gap:8px;flex-wrap:wrap;flex:1;align-items:center;}
+  .tpl-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 13px;background:var(--surface2);border:1px solid var(--border);border-radius:20px;font-size:12px;cursor:pointer;transition:all .15s;color:var(--text);user-select:none;}
+  .tpl-chip:hover{border-color:var(--accent);color:var(--accent2);}
+  .tpl-chip.active{border-color:var(--success);color:var(--success);background:rgba(16,185,129,.07);}
+  .tpl-chip.builtin{border-color:rgba(124,58,237,.5);color:var(--accent2);}
+  .tpl-chip.builtin:hover{background:rgba(124,58,237,.08);}
+  .tpl-del{width:15px;height:15px;background:rgba(239,68,68,.15);border:none;border-radius:50%;color:var(--danger);font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background .15s;}
+  .tpl-del:hover{background:rgba(239,68,68,.35);}
+  .tpl-empty{font-size:12px;color:var(--text-muted);font-style:italic;}
+
+  /* ── Upload ── */
+  .upload-zone{border:2px dashed var(--border);border-radius:16px;padding:42px;text-align:center;background:var(--surface);cursor:pointer;transition:all .3s;margin-bottom:24px;}
+  .upload-zone:hover,.upload-zone.drag{border-color:var(--accent);background:rgba(124,58,237,.05);}
+  .upload-zone.done{border-color:var(--success);border-style:solid;background:rgba(16,185,129,.04);}
+  .upload-icon{font-size:42px;margin-bottom:12px;display:block;}
+  .upload-text{font-size:17px;font-weight:500;margin-bottom:6px;}
+  .upload-sub{font-size:13px;color:var(--text-muted);}
+  #fileInput{display:none;}
+
+  /* ── Config ── */
+  .config-row{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:24px;}
+  .cfg-field label{font-family:'Space Mono',monospace;font-size:10px;color:var(--text-muted);letter-spacing:1.5px;text-transform:uppercase;margin-bottom:6px;display:block;}
+  .cfg-field input,.cfg-field select{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:8px 12px;font-family:'Noto Sans SC',sans-serif;font-size:14px;outline:none;transition:border-color .2s;appearance:none;}
+  .cfg-field input:focus,.cfg-field select:focus{border-color:var(--accent);}
+  select option{background:#1c1c28;}
+
+  /* ── Rule box ── */
+  .rule-box{background:var(--surface);border:1px solid rgba(124,58,237,.25);border-radius:12px;padding:18px 22px;margin-bottom:24px;}
+  .rule-title{font-family:'Space Mono',monospace;font-size:10px;color:var(--accent);letter-spacing:2px;text-transform:uppercase;margin-bottom:14px;}
+  .rule-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px 32px;}
+  .rule-row{display:flex;gap:8px;font-size:12px;align-items:baseline;}
+  .rk{color:var(--text-muted);font-family:'Space Mono',monospace;font-size:10px;white-space:nowrap;min-width:115px;}
+  .rv{color:var(--text);}  .rv.c{color:var(--accent2);}  .rv.w{color:var(--accent3);}
+
+  /* ── Status ── */
+  .status{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:13px;color:var(--text-muted);margin-bottom:18px;display:none;font-family:'Space Mono',monospace;}
+  .status.show{display:block;}
+  .status.ok{color:var(--success);border-color:rgba(16,185,129,.3);background:rgba(16,185,129,.05);}
+  .status.err{color:var(--danger);border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.05);}
+  .status.warn{color:var(--accent3);border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.05);}
+
+  /* ── Actions ── */
+  .action-row{display:flex;gap:10px;align-items:center;margin-bottom:24px;flex-wrap:wrap;}
+
+  /* ── Buttons ── */
+  .btn{display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border-radius:8px;border:none;font-family:'Noto Sans SC',sans-serif;font-size:14px;cursor:pointer;transition:all .2s;font-weight:500;}
+  .btn-primary{background:linear-gradient(135deg,var(--accent),#5b21b6);color:#fff;box-shadow:0 4px 20px rgba(124,58,237,.3);}
+  .btn-primary:hover{transform:translateY(-1px);box-shadow:0 6px 24px rgba(124,58,237,.4);}
+  .btn-secondary{background:var(--surface2);color:var(--text);border:1px solid var(--border);}
+  .btn-secondary:hover{border-color:var(--accent);}
+  .btn-success{background:linear-gradient(135deg,var(--success),#059669);color:#fff;box-shadow:0 4px 20px rgba(16,185,129,.25);}
+  .btn-success:hover{transform:translateY(-1px);}
+  .btn-sm{padding:6px 12px;font-size:12px;}
+  .btn:disabled{opacity:.4;cursor:not-allowed;transform:none!important;}
+
+  /* ── Preview ── */
+  .preview{display:none;}
+  .preview.show{display:block;animation:fadeUp .3s ease;}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+  .prev-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:10px;}
+  .prev-title{font-family:'Space Mono',monospace;font-size:10px;color:var(--accent2);letter-spacing:2px;text-transform:uppercase;}
+  .prev-meta{font-family:'Space Mono',monospace;font-size:12px;color:var(--text-muted);}
+  .table-wrap{overflow-x:auto;border-radius:12px;border:1px solid var(--border);background:var(--surface);}
+  table{width:100%;border-collapse:collapse;font-size:12px;}
+  thead{background:var(--surface2);}
+  th{padding:9px 13px;text-align:left;font-family:'Space Mono',monospace;font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border);white-space:nowrap;}
+  td{padding:8px 13px;border-bottom:1px solid rgba(42,42,61,.5);color:var(--text);white-space:nowrap;}
+  tr:last-child td{border-bottom:none;}
+  tr:hover td{background:rgba(124,58,237,.04);}
+  td.hi{color:var(--accent2);font-weight:500;}  td.zero{color:var(--text-muted);}  td.neg{color:var(--danger);}
+  .prev-foot{color:var(--text-muted);font-size:11px;margin-top:7px;font-family:'Space Mono',monospace;}
+
+  /* ── Modal ── */
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:100;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s;}
+  .modal-overlay.open{opacity:1;pointer-events:all;}
+  .modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:30px;width:420px;max-width:90vw;transform:translateY(20px);transition:transform .2s;position:relative;}
+  .modal-overlay.open .modal{transform:translateY(0);}
+  .modal-title{font-size:17px;font-weight:600;margin-bottom:7px;}
+  .modal-sub{font-size:13px;color:var(--text-muted);margin-bottom:20px;line-height:1.6;}
+  .modal-close{position:absolute;top:16px;right:16px;background:none;border:none;color:var(--text-muted);font-size:20px;cursor:pointer;}
+  .modal-close:hover{color:var(--text);}
+  .modal-input{width:100%;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:10px 13px;font-family:'Noto Sans SC',sans-serif;font-size:14px;margin-bottom:16px;outline:none;transition:border-color .2s;}
+  .modal-input:focus{border-color:var(--accent);}
+  .modal-actions{display:flex;gap:10px;justify-content:flex-end;}
+
+  .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:20px;font-size:11px;font-family:'Space Mono',monospace;}
+  .badge-p{background:rgba(124,58,237,.15);color:var(--accent2);border:1px solid rgba(124,58,237,.3);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="logo">直营账单</div>
+  <h1>司机工资 → 账单导入</h1>
+  <div class="head-sub">PAYROLL → BILL IMPORT CSV</div>
+</header>
+
+<!-- Template bar -->
+<div class="tpl-bar">
+  <div class="tpl-label">📌 模板</div>
+  <div class="tpl-chips" id="tplChips"></div>
+  <button class="btn btn-secondary btn-sm" onclick="openSaveModal()">💾 保存配置</button>
+</div>
+
+<!-- Upload -->
+<div class="upload-zone" id="uploadZone">
+  <input type="file" id="fileInput" accept=".xlsx,.xls">
+  <span class="upload-icon">📊</span>
+  <div class="upload-text">上传司机工资总表 (.xlsx)</div>
+  <div class="upload-sub">拖拽或点击选择 · 自动读取「直营」sheet</div>
+</div>
+
+<!-- Period config -->
+<div class="config-row">
+  <div class="cfg-field">
+    <label>账期年份（后两位）</label>
+    <input type="text" id="pYear" value="26" maxlength="2" placeholder="26">
+  </div>
+  <div class="cfg-field">
+    <label>账期月份</label>
+    <input type="text" id="pMonth" value="03" maxlength="2" placeholder="03">
+  </div>
+  <div class="cfg-field">
+    <label>上 / 下半月</label>
+    <select id="pHalf">
+      <option value="A">A（1日 – 15日）</option>
+      <option value="B">B（16日 – 月底）</option>
+    </select>
+  </div>
+  <div class="cfg-field">
+    <label>账单日期（BillDate）</label>
+    <input type="text" id="pDate" value="15/03/2026" placeholder="DD/MM/YYYY">
+  </div>
+</div>
+
+<!-- Rule summary -->
+<div class="rule-box">
+  <div class="rule-title">⚙️ 转换规则</div>
+  <div class="rule-grid">
+    <div class="rule-row"><span class="rk">读取 sheet</span><span class="rv c">直营（draft）— 直接读取已计算的缓存值</span></div>
+    <div class="rule-row"><span class="rk">输出格式</span><span class="rv c">每位司机 4 行（国际 / 本地 / 补贴 / 扣款）</span></div>
+    <div class="rule-row"><span class="rk">E列 → 国际包裹</span><span class="rv">国际单量收入　→　Zero-rated</span></div>
+    <div class="rule-row"><span class="rk">F列 → 本地包裹</span><span class="rv">本地单量收入　→　按M列税率</span></div>
+    <div class="rule-row"><span class="rk">G列 → 补贴</span><span class="rv">总补贴　→　Zero-rated</span></div>
+    <div class="rule-row"><span class="rk">H列 → 扣款</span><span class="rv">总扣款（取负）　→　Zero-rated</span></div>
+    <div class="rule-row"><span class="rk">Location</span><span class="rv c">按司机号码段自动填写（见下）</span></div>
+    <div class="rule-row"><span class="rk">税率 1.13/1.05/1.14</span><span class="rv w">→ HST ON / GST / HST NS</span></div>
+    <div class="rule-row"><span class="rk">&lt;10000</span><span class="rv">ON　　10000–19999 → QC-MTL</span></div>
+    <div class="rule-row"><span class="rk">20000–29999</span><span class="rv">BC　　30000–31999 → AB-Calgary</span></div>
+    <div class="rule-row"><span class="rk">33000–35999</span><span class="rv">AB-Edmonton　　40000–49999 → MB</span></div>
+    <div class="rule-row"><span class="rk">50000–59999</span><span class="rv">SK　　60000–69999 → NS</span></div>
+  </div>
+</div>
+
+<div class="status" id="status"></div>
+
+<div class="action-row">
+  <button class="btn btn-primary" id="btnRun" onclick="runTransform()" disabled>⚡ 执行转换</button>
+  <button class="btn btn-secondary" onclick="resetUpload()">🔄 重新上传</button>
+  <span id="fileInfo" style="font-size:13px;color:var(--text-muted);font-family:'Space Mono',monospace;"></span>
+</div>
+
+<!-- Preview -->
+<div class="preview" id="previewSection">
+  <div class="prev-hd">
+    <div class="prev-title">转换结果预览</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <span class="prev-meta" id="prevMeta"></span>
+      <span class="badge badge-p" id="prevBadge"></span>
+      <button class="btn btn-success btn-sm" onclick="exportCSV()">⬇️ 导出 CSV</button>
+      <button class="btn btn-secondary btn-sm" onclick="exportXLSX()">导出 XLSX</button>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead id="thead"></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+  <div class="prev-foot">* 预览前 60 行，导出包含全部数据</div>
+</div>
+
+</div>
+
+<!-- Save Modal -->
+<div class="modal-overlay" id="saveModal">
+  <div class="modal">
+    <button class="modal-close" onclick="closeModal()">×</button>
+    <div class="modal-title">💾 保存为模板</div>
+    <div class="modal-sub">将当前账期配置保存到浏览器本地，下次打开直接点击加载，无需重新输入。</div>
+    <label style="display:block;font-size:11px;color:var(--text-muted);font-family:'Space Mono',monospace;letter-spacing:1px;margin-bottom:6px;">模板名称</label>
+    <input class="modal-input" id="tplNameInput" placeholder="例如：2603A 上半月 / 月报账单…">
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="confirmSave()">确认保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Constants ────────────────────────────────────────────────────────────────
+const COLS = ['*BillNo','*Supplier','*BillDate','*DueDate','Terms','Location',
+              'Memo','*Account','LineDescription','*LineAmount','*LineTaxCode','LineTaxAmount'];
+const ACCOUNT = 'Operating cost:Cost of Labour-Contractor driver';
+const MEMO1   = 'Contractor drivers T4A salary';
+
+// M-column tax rate → LineTaxCode for the Domestic (F-col) line
+function taxCodeFromRate(rate) {
+  const r = Math.round(parseFloat(rate) * 100) / 100;
+  if (r === 1.13) return 'HST ON';
+  if (r === 1.05) return 'GST';
+  if (r === 1.14) return 'HST NS';
+  return 'Zero-rated';
+}
+
+// Driver ID → Location (extract leading digits only, ignore trailing -/letters)
+function driverIdToLocation(did) {
+  const numStr = String(did).match(/^(\d+)/);
+  if (!numStr) return '';
+  const n = parseInt(numStr[1]);
+  if (n < 10000)                return 'ON';
+  if (n <= 19999)               return 'QC-MTL';
+  if (n <= 29999)               return 'BC';
+  if (n <= 31999)               return 'AB-Calgary';
+  if (n >= 33000 && n <= 35999) return 'AB-Edmonton';
+  if (n >= 40000 && n <= 49999) return 'MB';
+  if (n >= 50000 && n <= 59999) return 'SK';
+  if (n >= 60000 && n <= 69999) return 'NS';
+  return '';
+}
+
+const STORAGE = 'driver_bill_tpl_v4';
+
+// ── State ────────────────────────────────────────────────────────────────────
+let workbook = null, resultData = [], activeTplId = '__builtin__';
+
+// ── Template helpers ─────────────────────────────────────────────────────────
+const getTpls  = () => { try { return JSON.parse(localStorage.getItem(STORAGE)) || []; } catch { return []; } };
+const saveTpls = t => localStorage.setItem(STORAGE, JSON.stringify(t));
+
+const getFields = () => ({
+  year:  document.getElementById('pYear').value.trim().padStart(2,'0'),
+  month: document.getElementById('pMonth').value.trim().padStart(2,'0'),
+  half:  document.getElementById('pHalf').value,
+  date:  document.getElementById('pDate').value.trim(),
+});
+const setFields = c => {
+  document.getElementById('pYear').value  = c.year  || '26';
+  document.getElementById('pMonth').value = c.month || '03';
+  document.getElementById('pHalf').value  = c.half  || 'A';
+  document.getElementById('pDate').value  = c.date  || '15/03/2026';
+};
+
+function renderTplBar() {
+  const tpls = getTpls();
+  let html = `<div class="tpl-chip builtin ${activeTplId==='__builtin__'?'active':''}" onclick="applyBuiltin()">⭐ 直营账单（内置）</div>`;
+  if (!tpls.length) {
+    html += '<span class="tpl-empty" style="margin-left:4px;">— 暂无自定义模板</span>';
+  }
+  tpls.forEach((t, i) => {
+    html += `<div class="tpl-chip ${activeTplId===t.id?'active':''}" onclick="applyTpl(${i})">
+      📋 ${t.name}
+      <button class="tpl-del" onclick="event.stopPropagation();delTpl(${i})">×</button>
+    </div>`;
+  });
+  document.getElementById('tplChips').innerHTML = html;
+}
+
+function applyBuiltin() {
+  setFields({ year:'26', month:'03', half:'A', date:'15/03/2026' });
+  activeTplId = '__builtin__'; renderTplBar();
+  showStatus('已加载内置模板「直营账单」', 'ok');
+}
+function applyTpl(i) {
+  const t = getTpls()[i]; if (!t) return;
+  setFields(t.config); activeTplId = t.id; renderTplBar();
+  showStatus(`已加载模板「${t.name}」`, 'ok');
+}
+function delTpl(i) {
+  const tpls = getTpls(), name = tpls[i]?.name;
+  if (activeTplId === tpls[i]?.id) activeTplId = '__builtin__';
+  tpls.splice(i, 1); saveTpls(tpls); renderTplBar();
+  showStatus(`已删除模板「${name}」`, '');
+}
+
+function openSaveModal() {
+  document.getElementById('tplNameInput').value = '';
+  document.getElementById('tplNameInput').style.borderColor = '';
+  document.getElementById('saveModal').classList.add('open');
+  setTimeout(() => document.getElementById('tplNameInput').focus(), 150);
+}
+function closeModal() { document.getElementById('saveModal').classList.remove('open'); }
+function confirmSave() {
+  const name = document.getElementById('tplNameInput').value.trim();
+  if (!name) { document.getElementById('tplNameInput').style.borderColor = 'var(--danger)'; return; }
+  const tpls = getTpls(), cfg = getFields();
+  const dup = tpls.findIndex(t => t.name === name);
+  if (dup >= 0) {
+    tpls[dup].config = cfg;
+    showStatus(`模板「${name}」已更新`, 'ok');
+  } else {
+    const id = 'tpl_' + Date.now();
+    tpls.push({ id, name, config: cfg });
+    activeTplId = id;
+    showStatus(`模板「${name}」已保存`, 'ok');
+  }
+  saveTpls(tpls); renderTplBar(); closeModal();
+}
+document.getElementById('saveModal').addEventListener('click', e => { if (e.target.id === 'saveModal') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.getElementById('tplNameInput').addEventListener('keydown', e => { if (e.key === 'Enter') confirmSave(); });
+
+// ── Upload ───────────────────────────────────────────────────────────────────
+const uz = document.getElementById('uploadZone');
+uz.onclick = () => document.getElementById('fileInput').click();
+uz.ondragover = e => { e.preventDefault(); uz.classList.add('drag'); };
+uz.ondragleave = () => uz.classList.remove('drag');
+uz.ondrop = e => {
+  e.preventDefault(); uz.classList.remove('drag');
+  const f = e.dataTransfer.files[0]; if (f) loadFile(f);
+};
+document.getElementById('fileInput').onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); };
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      workbook = XLSX.read(e.target.result, { type: 'array' });
+      const draft = workbook.SheetNames.find(s => s.includes('直营') && s.toLowerCase().includes('draft'));
+      if (!draft) { showStatus('未找到「直营（draft）」sheet，请确认文件包含此 sheet', 'err'); return; }
+      uz.classList.add('done');
+      uz.innerHTML = `<span class="upload-icon">✅</span>
+        <div class="upload-text">${file.name}</div>
+        <div class="upload-sub">找到「${draft}」sheet · 点击可重新选择</div>`;
+      uz.onclick = () => document.getElementById('fileInput').click();
+      document.getElementById('btnRun').disabled = false;
+      document.getElementById('fileInfo').textContent = `就绪 · 共 ${workbook.SheetNames.length} 个 sheet`;
+      showStatus(`✓ 文件读取成功，找到「${draft}」sheet，点击「执行转换」开始`, 'ok');
+    } catch (ex) { showStatus('解析失败：' + ex.message, 'err'); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function resetUpload() {
+  workbook = null; resultData = [];
+  document.getElementById('btnRun').disabled = true;
+  document.getElementById('fileInfo').textContent = '';
+  document.getElementById('previewSection').classList.remove('show');
+  uz.classList.remove('done', 'drag');
+  uz.innerHTML = `<input type="file" id="fileInput" accept=".xlsx,.xls">
+    <span class="upload-icon">📊</span>
+    <div class="upload-text">上传司机工资总表 (.xlsx)</div>
+    <div class="upload-sub">拖拽或点击选择 · 自动读取「直营」sheet</div>`;
+  document.getElementById('fileInput').onchange = e => { if (e.target.files[0]) loadFile(e.target.files[0]); };
+  uz.onclick = () => document.getElementById('fileInput').click();
+  showStatus('已重置', '');
+}
+
+// ── Transform ────────────────────────────────────────────────────────────────
+function runTransform() {
+  if (!workbook) { showStatus('请先上传文件', 'err'); return; }
+
+  const { year, month, half, date: bdate } = getFields();
+  const periodCode = `${year}${month}${half}`;
+
+  try {
+    // ── Helper: read a sheet as array-of-arrays ──────────────────────────────
+    const sheetArr = name => {
+      const ws = workbook.Sheets[name];
+      return ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true }) : [];
+    };
+
+    const safeN = v => {
+      if (v === null || v === undefined || v === '') return 0;
+      if (typeof v === 'number') return v;
+      const s = String(v).trim();
+      if (s.startsWith('=')) return 0;
+      const n = parseFloat(s.replace(/,/g, ''));
+      return isNaN(n) ? 0 : n;
+    };
+
+    const toKey = v => (v === null || v === undefined) ? null : String(v).trim();
+
+    const leadingNum = v => {
+      if (v === null || v === undefined) return null;
+      const m = String(v).trim().match(/^(\d+)/);
+      return m ? parseInt(m[1]) : null;
+    };
+
+    // ── Read directly from 直营（draft）sheet ─────────────────────────────────
+    // This sheet has pre-calculated cached values for E/F/G/H/B/M columns.
+    // Column layout (0-indexed):
+    //   0=DriverID  1=B(TotalWTax)  4=E(IntlIncome)  5=F(DomIncome)
+    //   6=G(Allowance)  7=H(Penalty)  12=M(TaxRate)
+    const draftName = workbook.SheetNames.find(s => s.includes('直营') && s.toLowerCase().includes('draft'));
+    if (!draftName) {
+      showStatus('未找到「直营（draft）」sheet，请确认文件包含此 sheet', 'err');
+      return;
+    }
+    const draftRows = sheetArr(draftName);
+
+    // ── Generate output rows ─────────────────────────────────────────────────
+    resultData = [];
+    let skipped = 0;
+    const seen = new Set();
+
+    draftRows.slice(1).forEach(r => {
+      const rawId = toKey(r[0]);
+      if (!rawId || rawId.toLowerCase().startsWith('total')) return;
+      if (seen.has(rawId)) return;
+      seen.add(rawId);
+
+      const colB = safeN(r[1]);   // Total income w/ tax — skip filter
+      const colE = safeN(r[4]);   // International income (E col)
+      const colF = safeN(r[5]);   // Domestic income (F col)
+      const colG = safeN(r[6]);   // Allowance (G col)
+      const colH = safeN(r[7]);   // Penalty/Fine (H col, stored positive)
+      const colM = safeN(r[12]);  // Tax rate (M col)
+
+      // Skip: B is 0/empty/negative AND no allowance/fine
+      if (colB <= 0 && colG === 0 && colH === 0) { skipped++; return; }
+      // Skip: B is negative (net deduction after allowance)
+      if (colB < 0) { skipped++; return; }
+
+      const taxRate  = colM || 1.13;
+      const taxCode  = taxCodeFromRate(taxRate);
+      const numId    = leadingNum(rawId) || 0;
+      const location = driverIdToLocation(numId);
+      const billNo   = `${rawId} ${periodCode}`;
+      const supplier = `Driver ${rawId}`;
+      const dedAmt   = Math.round(-Math.abs(colH) * 100) / 100;
+
+      const base = {
+        '*BillNo': billNo, '*Supplier': supplier,
+        '*BillDate': bdate, '*DueDate': bdate,
+        'Terms': '', 'Location': location,
+        '*Account': ACCOUNT, 'LineTaxAmount': ''
+      };
+
+      resultData.push({ ...base, 'Memo': MEMO1,
+        'LineDescription': 'T4A contractor drivers, International packages',
+        '*LineAmount': Math.round(colE * 100) / 100, '*LineTaxCode': 'Zero-rated' });
+      resultData.push({ ...base, 'Memo': '',
+        'LineDescription': 'T4A contractor drivers, Domestic packages',
+        '*LineAmount': Math.round(colF * 100) / 100, '*LineTaxCode': taxCode });
+      resultData.push({ ...base, 'Memo': '',
+        'LineDescription': 'T4A contractor drives Allowance',
+        '*LineAmount': Math.round(colG * 100) / 100, '*LineTaxCode': 'Zero-rated' });
+      resultData.push({ ...base, 'Memo': '',
+        'LineDescription': 'T4A contractor drives Deductible',
+        '*LineAmount': dedAmt, '*LineTaxCode': 'Zero-rated' });
+    });
+
+    const driverCount = resultData.length / 4;
+    renderPreview(periodCode);
+
+    let msg = `✓ 转换完成：${driverCount} 位司机 · ${resultData.length} 行`;
+    if (skipped) msg += ` · ${skipped} 行已跳过（总收入含税为0或负数）`;
+    showStatus(msg, 'ok');
+    document.getElementById('previewSection').classList.add('show');
+    document.getElementById('previewSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  } catch (ex) {
+    showStatus('转换出错：' + ex.message, 'err');
+    console.error(ex);
+  }
+}
+
+// ── Preview ──────────────────────────────────────────────────────────────────
+function renderPreview(periodCode) {
+  const preview = resultData.slice(0, 60);
+  document.getElementById('prevMeta').textContent =
+    `${resultData.length / 4} 位司机 · ${resultData.length} 行`;
+  document.getElementById('prevBadge').textContent = `账期 ${periodCode}`;
+  document.getElementById('thead').innerHTML =
+    `<tr>${COLS.map(c => `<th>${c}</th>`).join('')}</tr>`;
+  document.getElementById('tbody').innerHTML = preview.map(row =>
+    `<tr>${COLS.map(c => {
+      let v = row[c] ?? '', cls = '';
+      if (c === '*LineAmount') {
+        if (v === 0) cls = 'zero';
+        else if (typeof v === 'number' && v < 0) cls = 'neg';
+        else cls = 'hi';
+      }
+      if (c === '*BillNo') cls = 'hi';
+      return `<td class="${cls}">${v}</td>`;
+    }).join('')}</tr>`
+  ).join('');
+}
+
+// ── Export ───────────────────────────────────────────────────────────────────
+function periodStr() {
+  return document.getElementById('pYear').value +
+         document.getElementById('pMonth').value +
+         document.getElementById('pHalf').value;
+}
+
+function exportCSV() {
+  if (!resultData.length) return;
+  const rows = [COLS, ...resultData.map(r => COLS.map(c => r[c] ?? ''))];
+  const csv = rows.map(r =>
+    r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')
+  ).join('\n');
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `bill_import_${periodStr()}.csv`;
+  a.click();
+}
+
+function exportXLSX() {
+  if (!resultData.length) return;
+  const wb2 = XLSX.utils.book_new();
+  const ws2 = XLSX.utils.json_to_sheet(resultData, { header: COLS });
+  XLSX.utils.book_append_sheet(wb2, ws2, '账单导入');
+  XLSX.writeFile(wb2, `bill_import_${periodStr()}.xlsx`);
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────────
+function showStatus(msg, type) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status show ' + (type || '');
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+renderTplBar();
+</script>
+</body>
+</html>
